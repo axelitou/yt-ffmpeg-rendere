@@ -1,0 +1,65 @@
+name: Render Video FFmpeg
+
+on:
+  repository_dispatch:
+    types: [render_video]
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Instalar FFmpeg y herramientas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg jq curl
+
+      - name: Descargar audio y clips de Pixabay
+        env:
+          PAYLOAD: ${{ toJson(github.event.client_payload) }}
+        run: |
+          mkdir -p work/clips
+          echo "$PAYLOAD" > work/payload.json
+
+          # 1. Descargar o decodificar el audio
+          AUDIO_URL=$(jq -r '.audio_url // empty' work/payload.json)
+          AUDIO_B64=$(jq -r '.audio_base64 // empty' work/payload.json)
+
+          if [ -n "$AUDIO_URL" ]; then
+            curl -sL "$AUDIO_URL" -o work/audio.mp3
+          elif [ -n "$AUDIO_B64" ]; then
+            echo "$AUDIO_B64" | base64 -d > work/audio.mp3
+          else
+            echo "Error: No se recibió audio_url ni audio_base64"
+            exit 1
+          fi
+
+          # 2. Descargar y normalizar cada clip a 1920x1080 30fps sin audio
+          jq -r '.clips[]' work/payload.json | nl -n rz -w 4 | while read -r idx url; do
+            echo "Descargando clip $idx..."
+            curl -sL "$url" -o "work/clips/raw_${idx}.mp4"
+            ffmpeg -y -i "work/clips/raw_${idx}.mp4" \
+              -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p" \
+              -an -c:v libx264 -preset veryfast -crf 22 \
+              "work/clips/norm_${idx}.mp4"
+            echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
+          done
+
+      - name: Ensamblar vídeo final con FFmpeg
+        run: |
+          # Unir todos los clips normalizados en bucle (-stream_loop -1) hasta cubrir la duración exacta del audio (-shortest)
+          ffmpeg -y -stream_loop -1 -f concat -safe 0 -i work/concat_list.txt \
+            -i work/audio.mp3 \
+            -c:v copy -c:a aac -b:a 192k \
+            -shortest -movflags +faststart \
+            work/video_final.mp4
+
+      - name: Enviar MP4 terminado de vuelta a n8n
+        env:
+          WEBHOOK_URL: ${{ github.event.client_payload.callback_webhook }}
+          VIDEO_ID: ${{ github.event.client_payload.job_id }}
+        run: |
+          curl -X POST "$WEBHOOK_URL" \
+            -F "job_id=$VIDEO_ID" \
+            -F "video=@work/video_final.mp4;type=video/mp4"
