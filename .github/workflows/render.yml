@@ -10,30 +10,22 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Instalar FFmpeg y herramientas
+      - name: Instalar FFmpeg, jq y Edge-TTS gratis
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg jq curl
+          sudo apt-get install -y ffmpeg jq curl python3-pip
+          pip3 install edge-tts
 
-      - name: Descargar audio y clips de Pixabay
+      - name: Generar voz y descargar clips de Pixabay
         env:
           PAYLOAD: ${{ toJson(github.event.client_payload) }}
         run: |
           mkdir -p work/clips
           echo "$PAYLOAD" > work/payload.json
 
-          # 1. Descargar o decodificar el audio
-          AUDIO_URL=$(jq -r '.audio_url // empty' work/payload.json)
-          AUDIO_B64=$(jq -r '.audio_base64 // empty' work/payload.json)
-
-          if [ -n "$AUDIO_URL" ]; then
-            curl -sL "$AUDIO_URL" -o work/audio.mp3
-          elif [ -n "$AUDIO_B64" ]; then
-            echo "$AUDIO_B64" | base64 -d > work/audio.mp3
-          else
-            echo "Error: No se recibió audio_url ni audio_base64"
-            exit 1
-          fi
+          # 1. Generar narracion MP3 gratis desde el guion
+          jq -r '.script_text // empty' work/payload.json > work/guion.txt
+          edge-tts --voice es-MX-JorgeNeural --file work/guion.txt --write-media work/audio.mp3
 
           # 2. Descargar y normalizar cada clip a 1920x1080 30fps sin audio
           jq -r '.clips[]' work/payload.json | nl -n rz -w 4 | while read -r idx url; do
@@ -46,9 +38,8 @@ jobs:
             echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
           done
 
-      - name: Ensamblar vídeo final con FFmpeg
+      - name: Ensamblar video final con FFmpeg
         run: |
-          # Unir todos los clips normalizados en bucle (-stream_loop -1) hasta cubrir la duración exacta del audio (-shortest)
           ffmpeg -y -stream_loop -1 -f concat -safe 0 -i work/concat_list.txt \
             -i work/audio.mp3 \
             -c:v copy -c:a aac -b:a 192k \
