@@ -28,14 +28,27 @@ jobs:
           edge-tts --voice es-MX-JorgeNeural --file work/guion.txt --write-media work/audio.mp3
 
           # 2. Descargar y normalizar cada clip a 1920x1080 30fps sin audio
-          jq -r '.clips[]' work/payload.json | nl -n rz -w 4 | while read -r idx url; do
-            echo "Descargando clip $idx..."
-            curl -sL "$url" -o "work/clips/raw_${idx}.mp4"
-            ffmpeg -y -i "work/clips/raw_${idx}.mp4" \
-              -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p" \
-              -an -c:v libx264 -preset veryfast -crf 22 \
-              "work/clips/norm_${idx}.mp4"
-            echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
+          i=1
+          jq -r '.clips[]? // empty' work/payload.json | tr -d '\r' | while IFS= read -r raw_url; do
+            # Limpiar espacios accidentales y asegurar prefijo https://
+            url=$(echo "$raw_url" | xargs)
+            url="${url/https :\/\//https:\/\/}"
+            [[ "$url" == ://* ]] && url="https${url}"
+            [ -z "$url" ] && continue
+
+            idx=$(printf "%04d" "$i")
+            echo "Descargando clip $idx ($url)..."
+
+            if curl -fSL --retry 2 "$url" -o "work/clips/raw_${idx}.mp4" && [ -s "work/clips/raw_${idx}.mp4" ]; then
+              ffmpeg -y -i "work/clips/raw_${idx}.mp4" \
+                -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p" \
+                -an -c:v libx264 -preset veryfast -crf 22 \
+                "work/clips/norm_${idx}.mp4"
+              echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
+              i=$((i + 1))
+            else
+              echo "Advertencia: se omitió clip inválido o vacío ($url)"
+            fi
           done
 
       - name: Ensamblar video final con FFmpeg
