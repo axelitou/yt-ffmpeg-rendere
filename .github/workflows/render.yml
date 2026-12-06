@@ -27,7 +27,7 @@ jobs:
           jq -r '.script_text // empty' work/payload.json > work/guion.txt
           edge-tts --voice es-MX-JorgeNeural --file work/guion.txt --write-media work/audio.mp3
 
-          # 2. Descargar y normalizar cada clip a 1920x1080 30fps sin audio
+          # 2. Descargar y normalizar cada clip a 1920x1080 24fps sin audio
           i=1
           jq -r '.clips[]? // empty' work/payload.json | tr -d '\r' | while IFS= read -r raw_url; do
             url=$(echo "$raw_url" | xargs)
@@ -40,8 +40,8 @@ jobs:
 
             if curl -fSL --retry 2 "$url" -o "work/clips/raw_${idx}.mp4" && [ -s "work/clips/raw_${idx}.mp4" ]; then
               ffmpeg -y -i "work/clips/raw_${idx}.mp4" \
-                -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p" \
-                -an -c:v libx264 -preset veryfast -crf 26 \
+                -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=24,format=yuv420p" \
+                -an -c:v libx264 -preset veryfast -crf 28 \
                 "work/clips/norm_${idx}.mp4"
               echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
               i=$((i + 1))
@@ -58,16 +58,28 @@ jobs:
             -shortest -movflags +faststart \
             work/video_final.mp4
 
+      - name: Guardar copia descargable en GitHub
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-renderizado
+          path: work/video_final.mp4
+          retention-days: 7
+
       - name: Subir MP4 y enviar URL en JSON a n8n
         env:
           WEBHOOK_URL: ${{ github.event.client_payload.callback_webhook }}
           VIDEO_ID: ${{ github.event.client_payload.job_id }}
         run: |
-          # Subir video (soporta hasta 1 GB) y obtener URL directa .mp4
-          VIDEO_URL=$(curl -fSL -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@work/video_final.mp4" https://litterbox.catbox.moe/resources/internals/api.php)
+          # Intentar subida en 0x0.st (hasta 512 MiB, enlace directo)
+          VIDEO_URL=$(curl -sS -A "yt-ffmpeg-renderer/1.0" -F "file=@work/video_final.mp4" https://0x0.st | tr -d '\r\n')
+
+          # Respaldo con Litterbox simulando navegador si 0x0.st falla
+          if [[ "$VIDEO_URL" != http* ]]; then
+            VIDEO_URL=$(curl -sS -A "Mozilla/5.0" -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@work/video_final.mp4" https://litterbox.catbox.moe/resources/internals/api.php | tr -d '\r\n')
+          fi
+
           echo "Video subido en: $VIDEO_URL"
 
-          # Enviar JSON limpio al webhook de n8n
           jq -n \
             --arg job_id "$VIDEO_ID" \
             --arg video_url "$VIDEO_URL" \
