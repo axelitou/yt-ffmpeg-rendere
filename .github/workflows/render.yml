@@ -4,6 +4,9 @@ on:
   repository_dispatch:
     types: [render_video]
 
+permissions:
+  contents: write
+
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -65,20 +68,23 @@ jobs:
           path: work/video_final.mp4
           retention-days: 7
 
-      - name: Subir MP4 y enviar URL en JSON a n8n
+      - name: Publicar MP4 como Release y enviar URL en JSON a n8n
         env:
+          GH_TOKEN: ${{ github.token }}
           WEBHOOK_URL: ${{ github.event.client_payload.callback_webhook }}
           VIDEO_ID: ${{ github.event.client_payload.job_id }}
+          REPO: ${{ github.repository }}
         run: |
-          # Intentar subida en 0x0.st (hasta 512 MiB, enlace directo)
-          VIDEO_URL=$(curl -sS -A "yt-ffmpeg-renderer/1.0" -F "file=@work/video_final.mp4" https://0x0.st | tr -d '\r\n')
+          TAG="render-${VIDEO_ID}"
+          VIDEO_URL=""
 
-          # Respaldo con Litterbox simulando navegador si 0x0.st falla
-          if [[ "$VIDEO_URL" != http* ]]; then
-            VIDEO_URL=$(curl -sS -A "Mozilla/5.0" -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@work/video_final.mp4" https://litterbox.catbox.moe/resources/internals/api.php | tr -d '\r\n')
+          # Subir el MP4 como asset de un Release del propio repo (sin hosts externos)
+          if gh release create "$TAG" work/video_final.mp4 \
+               --repo "$REPO" --title "Render $VIDEO_ID" --notes "Video renderizado automaticamente"; then
+            VIDEO_URL="https://github.com/${REPO}/releases/download/${TAG}/video_final.mp4"
           fi
 
-          echo "Video subido en: $VIDEO_URL"
+          echo "Video publicado en: $VIDEO_URL"
 
           jq -n \
             --arg job_id "$VIDEO_ID" \
