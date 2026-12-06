@@ -30,7 +30,6 @@ jobs:
           # 2. Descargar y normalizar cada clip a 1920x1080 30fps sin audio
           i=1
           jq -r '.clips[]? // empty' work/payload.json | tr -d '\r' | while IFS= read -r raw_url; do
-            # Limpiar espacios accidentales y asegurar prefijo https://
             url=$(echo "$raw_url" | xargs)
             url="${url/https :\/\//https:\/\/}"
             [[ "$url" == ://* ]] && url="https${url}"
@@ -42,7 +41,7 @@ jobs:
             if curl -fSL --retry 2 "$url" -o "work/clips/raw_${idx}.mp4" && [ -s "work/clips/raw_${idx}.mp4" ]; then
               ffmpeg -y -i "work/clips/raw_${idx}.mp4" \
                 -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30,format=yuv420p" \
-                -an -c:v libx264 -preset veryfast -crf 22 \
+                -an -c:v libx264 -preset veryfast -crf 26 \
                 "work/clips/norm_${idx}.mp4"
               echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
               i=$((i + 1))
@@ -59,11 +58,21 @@ jobs:
             -shortest -movflags +faststart \
             work/video_final.mp4
 
-      - name: Enviar MP4 terminado de vuelta a n8n
+      - name: Subir MP4 y enviar URL en JSON a n8n
         env:
           WEBHOOK_URL: ${{ github.event.client_payload.callback_webhook }}
           VIDEO_ID: ${{ github.event.client_payload.job_id }}
         run: |
-          curl -X POST "$WEBHOOK_URL" \
-            -F "job_id=$VIDEO_ID" \
-            -F "video=@work/video_final.mp4;type=video/mp4"
+          # Subir video (soporta hasta 1 GB) y obtener URL directa .mp4
+          VIDEO_URL=$(curl -fSL -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@work/video_final.mp4" https://litterbox.catbox.moe/resources/internals/api.php)
+          echo "Video subido en: $VIDEO_URL"
+
+          # Enviar JSON limpio al webhook de n8n
+          jq -n \
+            --arg job_id "$VIDEO_ID" \
+            --arg video_url "$VIDEO_URL" \
+            '{job_id: $job_id, video_url: $video_url}' > work/response.json
+
+          curl -fSL -X POST "$WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d @work/response.json
