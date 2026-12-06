@@ -78,10 +78,13 @@ jobs:
           TAG="render-${VIDEO_ID}"
           VIDEO_URL=""
 
+          # Sin guion bajo en el nombre: Telegram lo interpreta como formato y rompe el mensaje
+          mv work/video_final.mp4 work/video-final.mp4
+
           # Subir el MP4 como asset de un Release del propio repo (sin hosts externos)
-          if gh release create "$TAG" work/video_final.mp4 \
+          if gh release create "$TAG" work/video-final.mp4 \
                --repo "$REPO" --title "Render $VIDEO_ID" --notes "Video renderizado automaticamente"; then
-            VIDEO_URL="https://github.com/${REPO}/releases/download/${TAG}/video_final.mp4"
+            VIDEO_URL="https://github.com/${REPO}/releases/download/${TAG}/video-final.mp4"
           fi
 
           echo "Video publicado en: $VIDEO_URL"
