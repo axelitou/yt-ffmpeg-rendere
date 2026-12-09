@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      - uses: actions/checkout@v4
+
       - name: Instalar FFmpeg, jq y Edge-TTS gratis
         run: |
           sudo apt-get update
