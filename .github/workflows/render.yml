@@ -10,7 +10,7 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
 
     steps:
       - name: Instalar FFmpeg, jq y Edge-TTS gratis
@@ -19,53 +19,24 @@ jobs:
           sudo apt-get install -y ffmpeg jq curl python3-pip
           pip3 install edge-tts
 
-      - name: Generar voz y descargar clips de Pixabay
+      - name: Instalar Whisper y fuentes
+        run: |
+          sudo apt-get install -y fonts-dejavu-core
+          pip3 install faster-whisper
+
+      - name: Renderizar (voz, subtitulos palabra a palabra, escenas)
         env:
           PAYLOAD: ${{ toJson(github.event.client_payload) }}
         run: |
-          mkdir -p work/clips
+          mkdir -p work
           echo "$PAYLOAD" > work/payload.json
-
-          # 1. Generar narracion MP3 gratis desde el guion
-          jq -r '.script_text // empty' work/payload.json > work/guion.txt
-          edge-tts --voice es-MX-JorgeNeural --file work/guion.txt --write-media work/audio.mp3
-
-          # 2. Descargar y normalizar cada clip a 1920x1080 24fps sin audio
-          i=1
-          jq -r '.clips[]? // empty' work/payload.json | tr -d '\r' | while IFS= read -r raw_url; do
-            url=$(echo "$raw_url" | xargs)
-            url="${url/https :\/\//https:\/\/}"
-            [[ "$url" == ://* ]] && url="https${url}"
-            [ -z "$url" ] && continue
-
-            idx=$(printf "%04d" "$i")
-            echo "Descargando clip $idx ($url)..."
-
-            if curl -fSL --retry 2 "$url" -o "work/clips/raw_${idx}.mp4" && [ -s "work/clips/raw_${idx}.mp4" ]; then
-              ffmpeg -y -i "work/clips/raw_${idx}.mp4" \
-                -vf "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=24,format=yuv420p" \
-                -an -c:v libx264 -preset veryfast -crf 28 \
-                "work/clips/norm_${idx}.mp4"
-              echo "file 'clips/norm_${idx}.mp4'" >> work/concat_list.txt
-              i=$((i + 1))
-            else
-              echo "Advertencia: se omitió clip inválido o vacío ($url)"
-            fi
-          done
-
-      - name: Ensamblar video final con FFmpeg
-        run: |
-          ffmpeg -y -stream_loop -1 -f concat -safe 0 -i work/concat_list.txt \
-            -i work/audio.mp3 \
-            -c:v copy -c:a aac -b:a 192k \
-            -shortest -movflags +faststart \
-            work/video_final.mp4
+          python3 render.py work/payload.json work
 
       - name: Guardar copia descargable en GitHub
         uses: actions/upload-artifact@v4
         with:
           name: video-renderizado
-          path: work/video_final.mp4
+          path: work/video-final.mp4
           retention-days: 7
 
       - name: Publicar MP4 como Release y enviar URL en JSON a n8n
@@ -79,7 +50,6 @@ jobs:
           VIDEO_URL=""
 
           # Sin guion bajo en el nombre: Telegram lo interpreta como formato y rompe el mensaje
-          mv work/video_final.mp4 work/video-final.mp4
 
           # Subir el MP4 como asset de un Release del propio repo (sin hosts externos)
           if gh release create "$TAG" work/video-final.mp4 \
