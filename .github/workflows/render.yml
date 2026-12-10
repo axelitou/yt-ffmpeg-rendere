@@ -48,7 +48,7 @@ jobs:
           VIDEO_ID: ${{ github.event.client_payload.job_id }}
           REPO: ${{ github.repository }}
         run: |
-          TAG="render-${VIDEO_ID}"
+          TAG="render-${VIDEO_ID}-${GITHUB_RUN_ID}"
           VIDEO_URL=""
 
           # Sin guion bajo en el nombre: Telegram lo interpreta como formato y rompe el mensaje
