@@ -15,7 +15,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
 W, H, FPS = 1920, 1080, 24
-WORDS_PER_LINE = 6
+WORDS_PER_LINE = 3
 MIN_SCENE = 1.0
 
 
@@ -108,11 +108,11 @@ def build_ass(words, times, audio_dur):
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
-WrapStyle: 2
+WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,2,2,120,120,80,1
+Style: Default,DejaVu Sans,120,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,9,3,5,160,160,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -131,7 +131,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for k in idx:
                 w = ass_escape(words[k]).upper()
                 if k == i:
-                    parts.append("{\\c&H00D7FF&}" + w + "{\\c&HFFFFFF&}")
+                    parts.append("{\\c&H00D7FF&\\fscx110\\fscy110}" + w + "{\\c&HFFFFFF&\\fscx100\\fscy100}")
                 else:
                     parts.append(w)
             lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{' '.join(parts)}")
