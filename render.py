@@ -132,6 +132,49 @@ def snap_to_speech(times, sil):
     return fixed
 
 
+def anchored_times(words, audio, audio_dur):
+    """Sincronia por oraciones, sin depender de Whisper: edge-tts deja ~1 s de silencio entre oraciones.
+    Si el numero de tramos de voz (separados por silencios largos) coincide con el de oraciones del guion,
+    cada oracion queda anclada a su tramo real y las palabras se reparten dentro de el segun su longitud
+    (con peso extra tras comas). Devuelve None si no coinciden y se usa el metodo con Whisper."""
+    n = len(words)
+    sent, cur = [], []
+    for i, w in enumerate(words):
+        cur.append(i)
+        if re.search(r"[.!?\u2026][\"'\u201d\u00bb)\]]*$", w):
+            sent.append(cur)
+            cur = []
+    if cur:
+        sent.append(cur)
+    sil = silences(audio, noise="-38dB", d=0.6)
+    segs, t = [], 0.0
+    for a, b in sil:
+        if a - t >= 0.15:
+            segs.append((t, a))
+        t = max(t, b)
+    if audio_dur - t >= 0.15:
+        segs.append((t, audio_dur))
+    print(f"Anclaje por oraciones: {len(sent)} oraciones vs {len(segs)} tramos de voz")
+    if len(sent) != len(segs) or not sent:
+        return None
+    out = [None] * n
+    for idx, (a, b) in zip(sent, segs):
+        wts = []
+        for i in idx:
+            w = words[i]
+            wt = len(norm(w)) + 1.0
+            if w.endswith((",", ";", ":")):
+                wt += 3.0
+            wts.append(wt)
+        tot = sum(wts)
+        pos = a
+        for i, wt in zip(idx, wts):
+            dur = (b - a) * wt / tot
+            out[i] = (pos, pos + dur * 0.96)
+            pos += dur
+    return out
+
+
 # ---------- ASS ----------
 def ass_time(t):
     t = max(t, 0)
@@ -292,8 +335,10 @@ def main(payload_path, work):
     words = script_words(text)
     print(f"Audio {adur:.1f}s, {len(words)} palabras, {len(clips)} clips")
 
-    times = align(words, whisper_words(audio, work), adur)
-    times = snap_to_speech(times, silences(audio))
+    times = anchored_times(words, audio, adur)
+    if times is None:
+        times = align(words, whisper_words(audio, work), adur)
+        times = snap_to_speech(times, silences(audio))
     open(f"{work}/subs.ass", "w", encoding="utf-8").write(build_ass(words, times, adur))
 
     final = f"{work}/video-final.mp4"
