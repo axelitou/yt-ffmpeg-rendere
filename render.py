@@ -116,7 +116,7 @@ WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Small,Montserrat,90,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1
-Style: Big,Oswald,200,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,8,3,5,40,40,0,1
+Style: Big,Montserrat,200,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,8,3,5,40,40,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -144,7 +144,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         fitted = []
         for ws, size, st in lines:
             text = " ".join(w[x] for x in ws)
-            fac = 0.50 if st == "Big" else 0.74
+            fac = 0.80 if st == "Big" else 0.74
             size = int(min(size, 1750 / max(1, len(text) * fac)))
             fitted.append((text, size, st))
         gap = 14
