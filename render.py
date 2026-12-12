@@ -104,38 +104,67 @@ def ass_escape(w):
 
 
 def build_ass(words, times, audio_dur):
+    """Subtitulos cineticos estilo TikTok motivacional: frases de 2-4 palabras apiladas,
+    cada linea de distinto tamano/fuente; la ultima (la mas grande) en condensada. Cada linea
+    aparece cuando se dice su primera palabra y toda la frase desaparece junta."""
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
-WrapStyle: 0
+WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,120,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,9,3,5,160,160,0,1
+Style: Small,Montserrat,90,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1
+Style: Big,Oswald,200,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,8,3,5,40,40,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    lines = []
-    for g in range(0, len(words), WORDS_PER_LINE):
-        idx = list(range(g, min(g + WORDS_PER_LINE, len(words))))
-        for pos, i in enumerate(idx):
-            start = times[i][0]
-            end = times[idx[pos + 1]][0] if pos + 1 < len(idx) else min(times[i][1] + 0.25, audio_dur)
-            if pos + 1 == len(idx) and idx[-1] + 1 < len(words):
-                end = min(end, max(times[idx[-1] + 1][0], times[i][1]))
-            if end <= start:
-                end = start + 0.05
-            parts = []
-            for k in idx:
-                w = ass_escape(words[k]).upper()
-                if k == i:
-                    parts.append("{\\c&H00D7FF&\\fscx110\\fscy110}" + w + "{\\c&HFFFFFF&\\fscx100\\fscy100}")
-                else:
-                    parts.append(w)
-            lines.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,{' '.join(parts)}")
-    return header + "\n".join(lines) + "\n"
+    sizes_cycle = [3, 2, 4, 3, 2, 3]
+    phrases, i, c = [], 0, 0
+    n = len(words)
+    while i < n:
+        k = min(sizes_cycle[c % len(sizes_cycle)], n - i)
+        if n - (i + k) == 1:  # evitar frase final de 1 palabra suelta
+            k += 1
+        phrases.append(list(range(i, i + k)))
+        i += k
+        c += 1
+    out = []
+    for pi, idx in enumerate(phrases):
+        w = [ass_escape(words[j]).upper() for j in idx]
+        # reparte en lineas: la ultima palabra sola en grande; las demas arriba
+        if len(w) == 2:
+            lines = [([0], 100, "Small"), ([1], 200, "Big")]
+        elif len(w) == 3:
+            lines = [([0], 90, "Small"), ([1], 125, "Small"), ([2], 210, "Big")]
+        else:
+            lines = [([0], 90, "Small"), ([1, 2], 120, "Small"), ([3] + list(range(4, len(w))), 205, "Big")]
+        fitted = []
+        for ws, size, st in lines:
+            text = " ".join(w[x] for x in ws)
+            fac = 0.50 if st == "Big" else 0.74
+            size = int(min(size, 1750 / max(1, len(text) * fac)))
+            fitted.append((text, size, st))
+        gap = 14
+        total = sum(sz for _, sz, _ in fitted) + gap * (len(fitted) - 1)
+        y = H / 2 - total / 2
+        phrase_end = min(times[idx[-1]][1] + 0.3, audio_dur)
+        if pi + 1 < len(phrases):
+            phrase_end = min(phrase_end, max(times[phrases[pi + 1][0]][0], times[idx[-1]][1]))
+        accent = "&H00E6A0C8&" if pi % 3 == 2 else "&H00FFFFFF&"
+        for li, (text, size, st) in enumerate(fitted):
+            first_word = lines[li][0][0]
+            start = times[idx[first_word]][0]
+            end = max(phrase_end, start + 0.1)
+            cy = y + size / 2
+            y += size + gap
+            col = accent if st == "Big" else "&H00FFFFFF&"
+            tag = (f"{{\\an5\\pos({W//2},{int(cy)})\\fs{size}\\c{col}"
+                   f"\\fscx85\\fscy85\\fad(70,0)\\t(0,140,\\fscx100\\fscy100)}}")
+            out.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},{st},,0,0,0,,{tag}{text}")
+    return header + "\n".join(out) + "\n"
 
 
 # ---------- escenas ----------
