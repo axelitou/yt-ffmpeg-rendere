@@ -92,6 +92,46 @@ def align(script, spoken, audio_dur):
     return fixed
 
 
+def silences(audio, noise="-38dB", d=0.12):
+    """Intervalos de silencio reales del audio (inicio, fin) segun ffmpeg silencedetect."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", audio, "-af", f"silencedetect=noise={noise}:d={d}", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    out, st = [], None
+    for line in r.stderr.splitlines():
+        if "silence_start:" in line:
+            st = float(line.split("silence_start:")[1].split()[0])
+        elif "silence_end:" in line and st is not None:
+            out.append((st, float(line.split("silence_end:")[1].split()[0])))
+            st = None
+    return out
+
+
+def snap_to_speech(times, sil):
+    """Whisper suele poner el inicio de la primera palabra de una frase dentro de la pausa previa.
+    Si un inicio cae dentro de un silencio, se mueve al final de ese silencio (donde empieza la voz);
+    si un final cae dentro de un silencio, se mueve al inicio del silencio."""
+    import bisect
+    starts = [a for a, _ in sil]
+    res = []
+    for s, e in times:
+        i = bisect.bisect_right(starts, s) - 1
+        if i >= 0 and sil[i][0] <= s < sil[i][1] - 0.03:
+            s = sil[i][1]
+        j = bisect.bisect_right(starts, e) - 1
+        if j >= 0 and sil[j][0] < e < sil[j][1] and sil[j][0] > s:
+            e = sil[j][0]
+        e = max(e, s + 0.08)
+        res.append((s, e))
+    last = 0.0
+    fixed = []
+    for s, e in res:
+        s = max(s, last)
+        e = max(e, s + 0.05)
+        fixed.append((s, e))
+        last = s
+    return fixed
+
+
 # ---------- ASS ----------
 def ass_time(t):
     t = max(t, 0)
@@ -214,7 +254,7 @@ def whisper_words(audio, work):
     try:
         from faster_whisper import WhisperModel
         model = WhisperModel("base", device="cpu", compute_type="int8")
-        segs, _ = model.transcribe(audio, language="es", word_timestamps=True, vad_filter=False)
+        segs, _ = model.transcribe(audio, language="es", word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5)
         out = []
         for s in segs:
             for w in s.words or []:
@@ -253,6 +293,7 @@ def main(payload_path, work):
     print(f"Audio {adur:.1f}s, {len(words)} palabras, {len(clips)} clips")
 
     times = align(words, whisper_words(audio, work), adur)
+    times = snap_to_speech(times, silences(audio))
     open(f"{work}/subs.ass", "w", encoding="utf-8").write(build_ass(words, times, adur))
 
     final = f"{work}/video-final.mp4"
