@@ -210,7 +210,15 @@ def main(payload_path, work):
     os.makedirs(f"{work}/clips", exist_ok=True)
     open(f"{work}/guion.txt", "w", encoding="utf-8").write(text)
     audio = f"{work}/audio.mp3"
-    sh(["edge-tts", "--voice", "es-MX-JorgeNeural", "--file", f"{work}/guion.txt", "--write-media", audio])
+    voice = p.get("voz") or "es-MX-JorgeNeural"
+    rate = p.get("velocidad") or "-8%"
+    pitch = p.get("tono") or "-6Hz"
+    raw = f"{work}/audio_raw.mp3"
+    sh(["edge-tts", "--voice", voice, f"--rate={rate}", f"--pitch={pitch}", "--file", f"{work}/guion.txt", "--write-media", raw])
+    # tratamiento tipo "voz de cine": graves calidos, compresion suave y volumen parejo
+    sh(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-af",
+        "equalizer=f=110:t=q:w=1.2:g=4,equalizer=f=3500:t=q:w=1:g=1.5,acompressor=threshold=-20dB:ratio=3:attack=5:release=120,loudnorm=I=-16:TP=-1.5:LRA=9",
+        "-ar", "44100", audio])
     adur = duration(audio)
     words = script_words(text)
     print(f"Audio {adur:.1f}s, {len(words)} palabras, {len(clips)} clips")
